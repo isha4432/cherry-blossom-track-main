@@ -1,0 +1,50 @@
+{
+  "reports": [
+    {
+      "id": "rep-test-001",
+      "title": "Frontend Engineering Sprint Report",
+      "domain": "FRONTEND",
+      "submittedBy": "Alice Developer",
+      "userRole": "FRONTEND",
+      "userId": "user-alice-123",
+      "dateSubmitted": "2026-09-26",
+      "completedTasks": [
+        "Integrated task persistence API",
+        "Verified cross-session delivery"
+      ],
+      "summary": "Completed all scheduled sprint items for domain reporting.",
+      "status": "Completed"
+    }
+  ],
+  "individualReports": [
+    {
+      "id": "ind-test-001",
+      "recipientEmail": "alice@company.com",
+      "recipientName": "Alice Developer",
+      "recipientUserId": "user-alice-123",
+      "senderEmail": "admin@company.com",
+      "senderName": "Workspace Admin",
+      "senderUserId": "admin-root-001",
+      "title": "Sprint Performance Review & Next Task Assignment",
+      "feedback": "Outstanding velocity and clean architectural fixes.",
+      "rating": "Exceeds Expectations",
+      "assignedTasks": "Implement analytics overview widget in sprint 13.",
+      "dateSent": "2026-09-26"
+    }
+  ],
+  "sharedIncompleteTasks": [
+    {
+      "id": "inc-test-001",
+      "senderId": "user-alice-123",
+      "senderName": "Alice Developer",
+      "senderEmail": "alice@company.com",
+      "senderRole": "FRONTEND",
+      "taskTitle": "Performance Profiling & Bundle Split",
+      "reasonIncomplete": "Awaiting build server allocation",
+      "estimatedCompletion": "Monday Morning",
+      "priority": "High",
+      "dateSent": "2026-09-26",
+      "status": "Acknowledged"
+    }
+  ]
+}
