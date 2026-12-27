@@ -15,44 +15,63 @@ const KNOWLEDGE_BASE: { keywords: string[]; answer: string }[] = [
   // Platform & TeamTrack
   {
     keywords: ["report", "task", "submit", "upload report", "file"],
-    answer: "🌸 **Cherry AI:** To submit a domain progress report:\n1. Click **Reports & Tasks** in the left sidebar.\n2. Click the **Submit Domain Report** button.\n3. Enter your title, select your domain (Frontend/Backend/AI/UIUX), list completed tasks (one per line), and attach files if needed.",
+    answer:
+      "🌸 **Cherry AI:** To submit a domain progress report:\n1. Click **Reports & Tasks** in the left sidebar.\n2. Click the **Submit Domain Report** button.\n3. Enter your title, select your domain (Frontend/Backend/AI/UIUX), list completed tasks (one per line), and attach files if needed.",
   },
   {
     keywords: ["attendance", "check in", "check out", "login", "logout", "hours"],
-    answer: "🌸 **Cherry AI:** Attendance & working duration are calculated in real-time:\n• Go to **My Dashboard** or **Attendance** to log your check-in or check-out.\n• Supports **Office**, **Remote**, and **Hybrid** working types.\n• Admins can monitor live working hours across the team.",
+    answer:
+      "🌸 **Cherry AI:** Attendance & working duration are calculated in real-time:\n• Go to **My Dashboard** or **Attendance** to log your check-in or check-out.\n• Supports **Office**, **Remote**, and **Hybrid** working types.\n• Admins can monitor live working hours across the team.",
   },
   {
     keywords: ["profile", "avatar", "photo", "picture", "delete profile", "account"],
-    answer: "🌸 **Cherry AI:** On your **Profile** page, you can:\n• Upload or change your custom photo avatar.\n• View your **Workflow Allocation Pie Chart** & growth quote.\n• Edit your default working type.\n• Delete your profile account in the Danger Zone if needed.",
+    answer:
+      "🌸 **Cherry AI:** On your **Profile** page, you can:\n• Upload or change your custom photo avatar.\n• View your **Workflow Allocation Pie Chart** & growth quote.\n• Edit your default working type.\n• Delete your profile account in the Danger Zone if needed.",
   },
   {
     keywords: ["admin", "individual", "send report"],
-    answer: "🌸 **Cherry AI:** Admins have live oversight on the **Admin Dashboard**:\n• See live online status and average worked hours.\n• Click **Send Report** next to any member to send individual feedback or assigned tasks directly!",
+    answer:
+      "🌸 **Cherry AI:** Admins have live oversight on the **Admin Dashboard**:\n• See live online status and average worked hours.\n• Click **Send Report** next to any member to send individual feedback or assigned tasks directly!",
   },
   // Frontend Domain
   {
     keywords: ["frontend", "react", "vite", "tailwind", "css", "router", "typescript"],
-    answer: "🌸 **Cherry AI (Frontend Domain):**\n• Built with **React 19**, **TanStack Router** (file-based routes), **Vite 8**, **Tailwind CSS v4**, and **TypeScript**.\n• Components use CSS variables for theme switching and rich glassmorphism surface cards.",
+    answer:
+      "🌸 **Cherry AI (Frontend Domain):**\n• Built with **React 19**, **TanStack Router** (file-based routes), **Vite 8**, **Tailwind CSS v4**, and **TypeScript**.\n• Components use CSS variables for theme switching and rich glassmorphism surface cards.",
   },
   // Backend Domain
   {
     keywords: ["backend", "supabase", "database", "postgres", "sql", "rls", "auth", "drizzle"],
-    answer: "🌸 **Cherry AI (Backend Domain):**\n• Powered by **Supabase PostgreSQL** & **Drizzle ORM**.\n• Row Level Security (RLS) protects `profiles`, `attendance`, and `work_sessions` tables.\n• Password reset uses `resetPasswordForEmail` with secure token redirect.",
+    answer:
+      "🌸 **Cherry AI (Backend Domain):**\n• Powered by **Supabase PostgreSQL** & **Drizzle ORM**.\n• Row Level Security (RLS) protects `profiles`, `attendance`, and `work_sessions` tables.\n• Password reset uses `resetPasswordForEmail` with secure token redirect.",
   },
   // AI / ML Domain
   {
     keywords: ["aiml", "ai", "ml", "machine learning", "model", "python", "anomaly"],
-    answer: "🌸 **Cherry AI (AI/ML Domain):**\n• Tracks attendance pattern shifts using Isolation Forest models.\n• Processes working timestamp features to flag anomalies and compute team productivity metrics.",
+    answer:
+      "🌸 **Cherry AI (AI/ML Domain):**\n• Tracks attendance pattern shifts using Isolation Forest models.\n• Processes working timestamp features to flag anomalies and compute team productivity metrics.",
   },
   // DevOps Domain
   {
-    keywords: ["devops", "docker", "ci", "cd", "deploy", "pipeline", "infrastructure", "cloud", "kubernetes"],
-    answer: "🌸 **Cherry AI (DevOps Domain):**\n• Infrastructure & CI/CD pipeline management, containerized deployments with Docker, automated build scripts, and cloud server orchestration.",
+    keywords: [
+      "devops",
+      "docker",
+      "ci",
+      "cd",
+      "deploy",
+      "pipeline",
+      "infrastructure",
+      "cloud",
+      "kubernetes",
+    ],
+    answer:
+      "🌸 **Cherry AI (DevOps Domain):**\n• Infrastructure & CI/CD pipeline management, containerized deployments with Docker, automated build scripts, and cloud server orchestration.",
   },
   // UI / UX Domain
   {
     keywords: ["uiux", "ui", "ux", "design", "font", "color", "theme"],
-    answer: "🌸 **Cherry AI (UI/UX Domain):**\n• Styled with curated Manrope typography, smooth dark mode contrast, and vibrant status pills.\n• Implements intuitive workflow cards, pie charts, and micro-interactions for a premium experience.",
+    answer:
+      "🌸 **Cherry AI (UI/UX Domain):**\n• Styled with curated Manrope typography, smooth dark mode contrast, and vibrant status pills.\n• Implements intuitive workflow cards, pie charts, and micro-interactions for a premium experience.",
   },
 ];
 
@@ -171,7 +190,9 @@ export function CherryAiWidget() {
               </div>
               <div>
                 <h3 className="text-sm font-bold leading-none">Cherry AI Assistant</h3>
-                <span className="text-[10px] opacity-90">Trained on Frontend, Backend, AI/ML & UI/UX</span>
+                <span className="text-[10px] opacity-90">
+                  Trained on Frontend, Backend, AI/ML & UI/UX
+                </span>
               </div>
             </div>
             <button
@@ -219,7 +240,10 @@ export function CherryAiWidget() {
           </div>
 
           {/* Form Input */}
-          <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-border bg-card p-3">
+          <form
+            onSubmit={handleSend}
+            className="flex items-center gap-2 border-t border-border bg-card p-3"
+          >
             <Input
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}

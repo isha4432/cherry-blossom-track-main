@@ -35,12 +35,15 @@ export function useTeamToday() {
   return useQuery({
     queryKey: ["team-today"],
     queryFn: async (): Promise<TeamRow[]> => {
-      const [{ data: profiles, error }, { data: attendance, error: attErr }, { data: departments }] =
-        await Promise.all([
-          supabase.from("profiles").select("*").order("full_name"),
-          supabase.from("attendance").select("*").eq("date", todayISO()),
-          supabase.from("departments").select("*"),
-        ]);
+      const [
+        { data: profiles, error },
+        { data: attendance, error: attErr },
+        { data: departments },
+      ] = await Promise.all([
+        supabase.from("profiles").select("*").neq("status", "Deactivated").order("full_name"),
+        supabase.from("attendance").select("*").eq("date", todayISO()),
+        supabase.from("departments").select("*"),
+      ]);
       if (error) throw error;
       if (attErr) throw attErr;
 

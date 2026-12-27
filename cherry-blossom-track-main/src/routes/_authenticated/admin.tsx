@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Clock, FilePlus, FileText, Send, UserCheck, UserMinus, Users, Wifi } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -13,6 +14,7 @@ import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { computeWorkedSeconds, formatDuration, formatTime } from "@/lib/attendance";
 import { useAuth } from "@/lib/auth";
 import { computeStats, useTeamToday, useTicker } from "@/lib/queries";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -20,7 +22,8 @@ export const Route = createFileRoute("/_authenticated/admin")({
       { title: "Admin Dashboard — Cherry Bloom TeamTrack" },
       {
         name: "description",
-        content: "Live team attendance overview: monitor all user work progress and send individual reports.",
+        content:
+          "Live team attendance overview: monitor all user work progress and send individual reports.",
       },
       { property: "og:title", content: "Admin Dashboard — Cherry Bloom TeamTrack" },
       {
@@ -60,6 +63,10 @@ export interface IndividualReport {
   id: string;
   recipientEmail: string;
   recipientName: string;
+  recipientUserId?: string | undefined;
+  senderEmail?: string | undefined;
+  senderName?: string | undefined;
+  senderUserId?: string | undefined;
   title: string;
   feedback: string;
   rating: string;
@@ -69,13 +76,18 @@ export interface IndividualReport {
 
 function AdminDashboard() {
   const { user, profile, isAdmin, loading } = useAuth();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const tick = useTicker();
   const { data: rows = [], isLoading } = useTeamToday();
 
   // Send Individual Report Modal State
   const [showSendModal, setShowSendModal] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<{ email: string; name: string; userId?: string } | null>(null);
+  const [selectedUser, setSelectedUser] = useState<{
+    email: string;
+    name: string;
+    userId?: string | undefined;
+  } | null>(null);
   const [reportTitle, setReportTitle] = useState("");
   const [reportFeedback, setReportFeedback] = useState("");
   const [reportRating, setReportRating] = useState("Exceeds Expectations");
@@ -97,22 +109,79 @@ function AdminDashboard() {
     let mounted = true;
     async function loadAdminData() {
       try {
-        const [repRes, taskRes] = await Promise.all([
-          fetch("/api/individual-reports?isAdmin=true"),
-          fetch("/api/incomplete-tasks?isAdmin=true"),
-        ]);
-        if (repRes.ok) {
-          const repData = await repRes.json();
-          if (repData.success && Array.isArray(repData.individualReports) && mounted) {
-            setIndividualReports(repData.individualReports);
-            localStorage.setItem("teamtrack_individual_reports", JSON.stringify(repData.individualReports));
+        let loadedFromSupabase = false;
+        try {
+          const [repRes, taskRes] = await Promise.all([
+            supabase.from("individual_reports").select("*").order("created_at", { ascending: false }),
+            supabase.from("incomplete_tasks").select("*").order("created_at", { ascending: false }),
+          ]);
+
+          if (!repRes.error && repRes.data && Array.isArray(repRes.data) && mounted) {
+            const mapped = repRes.data.map((r: any) => ({
+              id: r.id,
+              recipientEmail: (r.recipient_email || "").trim().toLowerCase(),
+              recipientName: r.recipient_name || "",
+              recipientUserId: r.recipient_user_id || undefined,
+              senderEmail: r.sender_email || undefined,
+              senderName: r.sender_name || undefined,
+              senderUserId: r.sender_user_id || undefined,
+              title: r.title,
+              feedback: r.feedback || "",
+              rating: r.rating || "Meets Expectations",
+              assignedTasks: r.assigned_tasks || "",
+              dateSent: r.date_sent || (r.created_at ? r.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
+            }));
+            setIndividualReports(mapped);
+            localStorage.setItem("teamtrack_individual_reports", JSON.stringify(mapped));
+            loadedFromSupabase = true;
           }
+
+          if (!taskRes.error && taskRes.data && Array.isArray(taskRes.data) && mounted) {
+            const mappedTasks = taskRes.data.map((t: any) => ({
+              id: t.id,
+              senderId: t.sender_id || "",
+              senderName: t.sender_name || "",
+              senderEmail: (t.sender_email || "").trim().toLowerCase(),
+              senderRole: t.sender_role || "MEMBER",
+              taskTitle: t.task_title || "",
+              reasonIncomplete: t.reason_incomplete || "",
+              estimatedCompletion: t.estimated_completion || "Tomorrow",
+              priority: t.priority || "High",
+              dateSent: t.date_sent || (t.created_at ? t.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
+              status: t.status || "Pending Admin Review",
+            }));
+            setSharedTasks(mappedTasks);
+            localStorage.setItem("teamtrack_shared_incomplete_tasks", JSON.stringify(mappedTasks));
+          }
+        } catch (sbErr) {
+          console.warn("[Admin Supabase fetch note]:", sbErr);
         }
-        if (taskRes.ok) {
-          const taskData = await taskRes.json();
-          if (taskData.success && Array.isArray(taskData.sharedTasks) && mounted) {
-            setSharedTasks(taskData.sharedTasks);
-            localStorage.setItem("teamtrack_shared_incomplete_tasks", JSON.stringify(taskData.sharedTasks));
+
+        // 2. Fallback to /api endpoints if running in local SSR
+        if (!loadedFromSupabase) {
+          const [repRes, taskRes] = await Promise.all([
+            fetch("/api/individual-reports?isAdmin=true").catch(() => null),
+            fetch("/api/incomplete-tasks?isAdmin=true").catch(() => null),
+          ]);
+          if (repRes && repRes.ok) {
+            const repData = await repRes.json();
+            if (repData.success && Array.isArray(repData.individualReports) && mounted) {
+              setIndividualReports(repData.individualReports);
+              localStorage.setItem(
+                "teamtrack_individual_reports",
+                JSON.stringify(repData.individualReports),
+              );
+            }
+          }
+          if (taskRes && taskRes.ok) {
+            const taskData = await taskRes.json();
+            if (taskData.success && Array.isArray(taskData.sharedTasks) && mounted) {
+              setSharedTasks(taskData.sharedTasks);
+              localStorage.setItem(
+                "teamtrack_shared_incomplete_tasks",
+                JSON.stringify(taskData.sharedTasks),
+              );
+            }
           }
         }
       } catch (err) {
@@ -127,7 +196,7 @@ function AdminDashboard() {
 
   useRealtimeRefresh(
     "admin-dashboard",
-    ["attendance", "work_sessions", "profiles"],
+    ["attendance", "work_sessions", "profiles", "individual_reports", "incomplete_tasks"],
     [["team-today"]],
   );
 
@@ -138,8 +207,19 @@ function AdminDashboard() {
   const now = new Date(tick);
   const stats = computeStats(rows, now);
 
-  const handleOpenSendModal = (userRow: { email: string; full_name?: string; user_id?: string }) => {
-    setSelectedUser({ email: userRow.email, name: userRow.full_name || userRow.email, userId: userRow.user_id });
+  const handleOpenSendModal = (userRow: {
+    email: string;
+    full_name?: string;
+    user_id?: string;
+    id?: string;
+  }) => {
+    const normEmail = (userRow.email || "").trim().toLowerCase();
+    const uid = userRow.user_id || (userRow as any).id || (userRow as any).userId;
+    setSelectedUser({
+      email: normEmail,
+      name: userRow.full_name || userRow.email,
+      userId: uid,
+    });
     setReportTitle(`Performance & Task Review for ${userRow.full_name || userRow.email}`);
     setShowSendModal(true);
   };
@@ -151,12 +231,14 @@ function AdminDashboard() {
       return;
     }
 
+    const normRecipientEmail = selectedUser.email.trim().toLowerCase();
+
     const newReport: IndividualReport = {
       id: `ind-${Date.now()}`,
-      recipientEmail: selectedUser.email,
+      recipientEmail: normRecipientEmail,
       recipientName: selectedUser.name,
       recipientUserId: selectedUser.userId,
-      senderEmail: user?.email,
+      senderEmail: user?.email?.trim().toLowerCase(),
       senderName: profile?.full_name || "Workspace Admin",
       senderUserId: user?.id,
       title: reportTitle.trim(),
@@ -168,25 +250,65 @@ function AdminDashboard() {
 
     setSendingReport(true);
     try {
-      const res = await fetch("/api/individual-reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ report: newReport }),
-      });
+      let savedReport = newReport;
 
-      if (res.ok) {
-        const resData = await res.json().catch(() => ({}));
-        const savedReport = resData.report || newReport;
-        const updated = [savedReport, ...individualReports.filter((r) => r.id !== savedReport.id)];
-        setIndividualReports(updated);
-        localStorage.setItem("teamtrack_individual_reports", JSON.stringify(updated));
-      } else {
-        const updated = [newReport, ...individualReports.filter((r) => r.id !== newReport.id)];
-        setIndividualReports(updated);
-        localStorage.setItem("teamtrack_individual_reports", JSON.stringify(updated));
+      // 1. Direct Supabase insert (Guaranteed persistence in deployed Netlify/Vercel)
+      try {
+        const { data: inserted, error: insertError } = await supabase
+          .from("individual_reports")
+          .insert({
+            recipient_email: newReport.recipientEmail,
+            recipient_name: newReport.recipientName,
+            recipient_user_id: newReport.recipientUserId || null,
+            sender_email: newReport.senderEmail || null,
+            sender_name: newReport.senderName || null,
+            sender_user_id: newReport.senderUserId || null,
+            title: newReport.title,
+            feedback: newReport.feedback,
+            rating: newReport.rating,
+            assigned_tasks: newReport.assignedTasks,
+            date_sent: newReport.dateSent,
+          })
+          .select()
+          .single();
+
+        if (inserted && !insertError) {
+          savedReport = {
+            id: inserted.id,
+            recipientEmail: inserted.recipient_email,
+            recipientName: inserted.recipient_name,
+            recipientUserId: inserted.recipient_user_id || undefined,
+            senderEmail: inserted.sender_email || undefined,
+            senderName: inserted.sender_name || undefined,
+            senderUserId: inserted.sender_user_id || undefined,
+            title: inserted.title,
+            feedback: inserted.feedback || "",
+            rating: inserted.rating,
+            assignedTasks: inserted.assigned_tasks || "",
+            dateSent: inserted.date_sent,
+          };
+        } else if (insertError) {
+          console.warn("[Supabase Insert Warning]:", insertError.message || insertError);
+        }
+      } catch (sbErr) {
+        console.warn("[Supabase Direct Insert Note]:", sbErr);
       }
 
-      toast.success(`Report delivered successfully to ${selectedUser.name} (${selectedUser.email})!`);
+      // 2. Background sync to /api endpoint (if running on node server)
+      fetch("/api/individual-reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ report: savedReport }),
+      }).catch(() => null);
+
+      // 3. Update local state and storage
+      const updated = [savedReport, ...individualReports.filter((r) => r.id !== savedReport.id)];
+      setIndividualReports(updated);
+      localStorage.setItem("teamtrack_individual_reports", JSON.stringify(updated));
+
+      toast.success(
+        `Report & task directives delivered successfully to ${selectedUser.name} (${normRecipientEmail})!`,
+      );
       setShowSendModal(false);
       setReportTitle("");
       setReportFeedback("");
@@ -196,7 +318,9 @@ function AdminDashboard() {
       const updated = [newReport, ...individualReports.filter((r) => r.id !== newReport.id)];
       setIndividualReports(updated);
       localStorage.setItem("teamtrack_individual_reports", JSON.stringify(updated));
-      toast.success(`Report delivered successfully to ${selectedUser.name} (${selectedUser.email})!`);
+      toast.success(
+        `Report delivered successfully to ${selectedUser.name} (${normRecipientEmail})!`,
+      );
       setShowSendModal(false);
     } finally {
       setSendingReport(false);
@@ -204,7 +328,10 @@ function AdminDashboard() {
   };
 
   return (
-    <AppShell title="Admin Dashboard" description="Live team status, progress oversight and individual reporting">
+    <AppShell
+      title="Admin Dashboard"
+      description="Live team status, progress oversight and individual reporting"
+    >
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard label="Team members" value={stats.total} icon={Users} />
         <StatCard label="Online now" value={stats.online} icon={Wifi} />
@@ -223,7 +350,9 @@ function AdminDashboard() {
             <h2 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
               Live Team Status & Progress Oversight
             </h2>
-            <p className="text-xs text-muted-foreground">Real-time attendance & direct report dispatcher</p>
+            <p className="text-xs text-muted-foreground">
+              Real-time attendance & direct report dispatcher
+            </p>
           </div>
           <span className="text-xs text-muted-foreground bg-muted px-2.5 py-1 rounded-full font-medium">
             Updates in real time
@@ -260,11 +389,18 @@ function AdminDashboard() {
                 rows.map((row) => {
                   const live = Boolean(row.attendance?.login_time && !row.attendance.logout_time);
                   return (
-                    <tr key={row.id} className="border-b border-border last:border-0 hover:bg-muted/30">
+                    <tr
+                      key={row.id}
+                      className="border-b border-border last:border-0 hover:bg-muted/30"
+                    >
                       <td className="px-5 py-3">
                         <div className="flex items-center gap-3">
                           {row.avatar_url ? (
-                            <img src={row.avatar_url} alt={row.full_name || "?"} className="h-9 w-9 rounded-full object-cover border border-border shrink-0" />
+                            <img
+                              src={row.avatar_url}
+                              alt={row.full_name || "?"}
+                              className="h-9 w-9 rounded-full object-cover border border-border shrink-0"
+                            />
                           ) : (
                             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary shrink-0">
                               {(row.full_name || row.email)[0]?.toUpperCase()}
@@ -285,7 +421,9 @@ function AdminDashboard() {
                       <td className="px-5 py-3 tabular-nums">
                         {formatTime(row.attendance?.login_time ?? null)}
                       </td>
-                      <td className="px-5 py-3">{row.attendance?.working_type ?? row.working_type}</td>
+                      <td className="px-5 py-3">
+                        {row.attendance?.working_type ?? row.working_type}
+                      </td>
                       <td className="px-5 py-3 text-right font-semibold tabular-nums">
                         {formatDuration(computeWorkedSeconds(row.attendance, now))}
                       </td>
@@ -303,11 +441,40 @@ function AdminDashboard() {
                           <Button
                             size="sm"
                             variant="ghost"
+                            disabled={row.user_id === user?.id}
                             onClick={async () => {
-                              if (confirm(`Are you sure you want to remove ${row.full_name || row.email}?`)) {
-                                const { error } = await supabase.from("profiles").delete().eq("user_id", row.user_id);
-                                if (error) { toast.error(error.message); }
-                                else { toast.success("User removed successfully"); void window.location.reload(); }
+                              if (row.user_id === user?.id) {
+                                toast.error("You cannot remove your own administrator account.");
+                                return;
+                              }
+                              if (
+                                confirm(
+                                  `Are you sure you want to remove ${row.full_name || row.email} from active team membership? Their historical attendance records will be retained.`,
+                                )
+                              ) {
+                                try {
+                                  let rpcSuccess = false;
+                                  try {
+                                    const { error: rpcErr } = await (supabase.rpc as any)("admin_remove_team_member", {
+                                      target_user_id: row.user_id,
+                                    });
+                                    if (!rpcErr) rpcSuccess = true;
+                                  } catch {}
+
+                                  if (!rpcSuccess) {
+                                    const { error: profErr } = await supabase
+                                      .from("profiles")
+                                      .update({ status: "Deactivated", updated_at: new Date().toISOString() })
+                                      .eq("user_id", row.user_id);
+                                    if (profErr) throw profErr;
+                                  }
+
+                                  toast.success("Member removed from active workspace successfully.");
+                                  await queryClient.invalidateQueries({ queryKey: ["team-today"] });
+                                  await queryClient.invalidateQueries({ queryKey: ["attendance-history"] });
+                                } catch (err: any) {
+                                  toast.error(err instanceof Error ? err.message : "Failed to remove member.");
+                                }
                               }
                             }}
                             className="h-8 px-2 text-xs font-semibold text-destructive hover:bg-destructive/10"
@@ -348,24 +515,29 @@ function AdminDashboard() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {sharedTasks.map((t) => (
-                <div key={t.id} className="rounded-xl border border-amber-500/30 bg-card p-4 space-y-2 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-700 bg-amber-500/10 px-2 py-0.5 rounded">
-                      From: {t.senderName} ({t.senderRole})
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">{t.dateSent}</span>
-                  </div>
-                  <h4 className="font-semibold text-sm">{t.taskTitle}</h4>
-                  <div className="bg-amber-500/5 p-2 rounded text-xs">
-                    <strong className="text-amber-600">Blockers:</strong> {t.reasonIncomplete}
-                  </div>
-                  <div className="pt-2 flex items-center justify-between border-t border-border text-[11px] text-muted-foreground">
-                    <span>Est: <strong>{t.estimatedCompletion}</strong></span>
-                    <span className="text-amber-600 font-semibold">{t.status}</span>
-                  </div>
+              <div
+                key={t.id}
+                className="rounded-xl border border-amber-500/30 bg-card p-4 space-y-2 shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-amber-700 bg-amber-500/10 px-2 py-0.5 rounded">
+                    From: {t.senderName} ({t.senderRole})
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">{t.dateSent}</span>
                 </div>
-              ))}
-            </div>
+                <h4 className="font-semibold text-sm">{t.taskTitle}</h4>
+                <div className="bg-amber-500/5 p-2 rounded text-xs">
+                  <strong className="text-amber-600">Blockers:</strong> {t.reasonIncomplete}
+                </div>
+                <div className="pt-2 flex items-center justify-between border-t border-border text-[11px] text-muted-foreground">
+                  <span>
+                    Est: <strong>{t.estimatedCompletion}</strong>
+                  </span>
+                  <span className="text-amber-600 font-semibold">{t.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
@@ -387,12 +559,16 @@ function AdminDashboard() {
 
         {individualReports.length === 0 ? (
           <div className="text-center py-6 text-muted-foreground text-sm">
-            No individual performance reports dispatched yet. Click "Send Report" on any member above.
+            No individual performance reports dispatched yet. Click "Send Report" on any member
+            above.
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {individualReports.map((rep) => (
-              <div key={rep.id} className="rounded-xl border border-border bg-card p-4 space-y-2 shadow-sm">
+              <div
+                key={rep.id}
+                className="rounded-xl border border-border bg-card p-4 space-y-2 shadow-sm"
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded">
                     {rep.recipientName}
@@ -409,7 +585,9 @@ function AdminDashboard() {
                   </p>
                 ) : null}
                 <div className="pt-2 flex items-center justify-between border-t border-border text-[11px] text-muted-foreground">
-                  <span>Rating: <strong>{rep.rating}</strong></span>
+                  <span>
+                    Rating: <strong>{rep.rating}</strong>
+                  </span>
                   <span className="text-emerald-600 font-semibold flex items-center gap-1">
                     ✓ Delivered
                   </span>

@@ -21,6 +21,13 @@ import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
+import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiDeleteAccountRouteImport } from './routes/api/delete-account'
+import { Route as ApiIncompleteTasksRouteImport } from './routes/api/incomplete-tasks'
+import { Route as ApiIndividualReportsRouteImport } from './routes/api/individual-reports'
+import { Route as ApiReportsRouteImport } from './routes/api/reports'
+import { Route as ApiSendVerificationOtpRouteImport } from './routes/api/send-verification-otp'
+import { Route as ApiVerifyOtpRouteImport } from './routes/api/verify-otp'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -81,6 +88,41 @@ const AuthenticatedTeamRoute = AuthenticatedTeamRouteImport.update({
   path: '/team',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiChatRoute = ApiChatRouteImport.update({
+  id: '/api/chat',
+  path: '/api/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDeleteAccountRoute = ApiDeleteAccountRouteImport.update({
+  id: '/api/delete-account',
+  path: '/api/delete-account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiIncompleteTasksRoute = ApiIncompleteTasksRouteImport.update({
+  id: '/api/incomplete-tasks',
+  path: '/api/incomplete-tasks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiIndividualReportsRoute = ApiIndividualReportsRouteImport.update({
+  id: '/api/individual-reports',
+  path: '/api/individual-reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReportsRoute = ApiReportsRouteImport.update({
+  id: '/api/reports',
+  path: '/api/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSendVerificationOtpRoute = ApiSendVerificationOtpRouteImport.update({
+  id: '/api/send-verification-otp',
+  path: '/api/send-verification-otp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiVerifyOtpRoute = ApiVerifyOtpRouteImport.update({
+  id: '/api/verify-otp',
+  path: '/api/verify-otp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -94,6 +136,13 @@ export interface FileRoutesByFullPath {
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/team': typeof AuthenticatedTeamRoute
+  '/api/chat': typeof ApiChatRoute
+  '/api/delete-account': typeof ApiDeleteAccountRoute
+  '/api/incomplete-tasks': typeof ApiIncompleteTasksRoute
+  '/api/individual-reports': typeof ApiIndividualReportsRoute
+  '/api/reports': typeof ApiReportsRoute
+  '/api/send-verification-otp': typeof ApiSendVerificationOtpRoute
+  '/api/verify-otp': typeof ApiVerifyOtpRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -107,6 +156,13 @@ export interface FileRoutesByTo {
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/team': typeof AuthenticatedTeamRoute
+  '/api/chat': typeof ApiChatRoute
+  '/api/delete-account': typeof ApiDeleteAccountRoute
+  '/api/incomplete-tasks': typeof ApiIncompleteTasksRoute
+  '/api/individual-reports': typeof ApiIndividualReportsRoute
+  '/api/reports': typeof ApiReportsRoute
+  '/api/send-verification-otp': typeof ApiSendVerificationOtpRoute
+  '/api/verify-otp': typeof ApiVerifyOtpRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -122,6 +178,13 @@ export interface FileRoutesById {
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
+  '/api/chat': typeof ApiChatRoute
+  '/api/delete-account': typeof ApiDeleteAccountRoute
+  '/api/incomplete-tasks': typeof ApiIncompleteTasksRoute
+  '/api/individual-reports': typeof ApiIndividualReportsRoute
+  '/api/reports': typeof ApiReportsRoute
+  '/api/send-verification-otp': typeof ApiSendVerificationOtpRoute
+  '/api/verify-otp': typeof ApiVerifyOtpRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -137,6 +200,13 @@ export interface FileRouteTypes {
     | '/reports'
     | '/settings'
     | '/team'
+    | '/api/chat'
+    | '/api/delete-account'
+    | '/api/incomplete-tasks'
+    | '/api/individual-reports'
+    | '/api/reports'
+    | '/api/send-verification-otp'
+    | '/api/verify-otp'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -150,6 +220,13 @@ export interface FileRouteTypes {
     | '/reports'
     | '/settings'
     | '/team'
+    | '/api/chat'
+    | '/api/delete-account'
+    | '/api/incomplete-tasks'
+    | '/api/individual-reports'
+    | '/api/reports'
+    | '/api/send-verification-otp'
+    | '/api/verify-otp'
   id:
     | '__root__'
     | '/'
@@ -164,12 +241,26 @@ export interface FileRouteTypes {
     | '/_authenticated/reports'
     | '/_authenticated/settings'
     | '/_authenticated/team'
+    | '/api/chat'
+    | '/api/delete-account'
+    | '/api/incomplete-tasks'
+    | '/api/individual-reports'
+    | '/api/reports'
+    | '/api/send-verification-otp'
+    | '/api/verify-otp'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ApiChatRoute: typeof ApiChatRoute
+  ApiDeleteAccountRoute: typeof ApiDeleteAccountRoute
+  ApiIncompleteTasksRoute: typeof ApiIncompleteTasksRoute
+  ApiIndividualReportsRoute: typeof ApiIndividualReportsRoute
+  ApiReportsRoute: typeof ApiReportsRoute
+  ApiSendVerificationOtpRoute: typeof ApiSendVerificationOtpRoute
+  ApiVerifyOtpRoute: typeof ApiVerifyOtpRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -258,6 +349,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTeamRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/chat': {
+      id: '/api/chat'
+      path: '/api/chat'
+      fullPath: '/api/chat'
+      preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/delete-account': {
+      id: '/api/delete-account'
+      path: '/api/delete-account'
+      fullPath: '/api/delete-account'
+      preLoaderRoute: typeof ApiDeleteAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/incomplete-tasks': {
+      id: '/api/incomplete-tasks'
+      path: '/api/incomplete-tasks'
+      fullPath: '/api/incomplete-tasks'
+      preLoaderRoute: typeof ApiIncompleteTasksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/individual-reports': {
+      id: '/api/individual-reports'
+      path: '/api/individual-reports'
+      fullPath: '/api/individual-reports'
+      preLoaderRoute: typeof ApiIndividualReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reports': {
+      id: '/api/reports'
+      path: '/api/reports'
+      fullPath: '/api/reports'
+      preLoaderRoute: typeof ApiReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/send-verification-otp': {
+      id: '/api/send-verification-otp'
+      path: '/api/send-verification-otp'
+      fullPath: '/api/send-verification-otp'
+      preLoaderRoute: typeof ApiSendVerificationOtpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/verify-otp': {
+      id: '/api/verify-otp'
+      path: '/api/verify-otp'
+      fullPath: '/api/verify-otp'
+      preLoaderRoute: typeof ApiVerifyOtpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -292,6 +432,13 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   ResetPasswordRoute: ResetPasswordRoute,
+  ApiChatRoute: ApiChatRoute,
+  ApiDeleteAccountRoute: ApiDeleteAccountRoute,
+  ApiIncompleteTasksRoute: ApiIncompleteTasksRoute,
+  ApiIndividualReportsRoute: ApiIndividualReportsRoute,
+  ApiReportsRoute: ApiReportsRoute,
+  ApiSendVerificationOtpRoute: ApiSendVerificationOtpRoute,
+  ApiVerifyOtpRoute: ApiVerifyOtpRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

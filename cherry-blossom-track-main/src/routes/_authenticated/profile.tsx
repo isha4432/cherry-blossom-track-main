@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import type { Enums } from "@/integrations/supabase/types";
 import { WORKING_TYPES, type WorkingType } from "@/lib/attendance";
 import { useAuth } from "@/lib/auth";
 import { useDepartments } from "@/lib/queries";
@@ -29,9 +30,17 @@ export const Route = createFileRoute("/_authenticated/profile")({
   head: () => ({
     meta: [
       { title: "My Profile — Cherry Bloom TeamTrack" },
-      { name: "description", content: "View and edit your TeamTrack profile, upload avatar, and track workflow analytics." },
+      {
+        name: "description",
+        content:
+          "View and edit your TeamTrack profile, upload avatar, and track workflow analytics.",
+      },
       { property: "og:title", content: "My Profile — Cherry Bloom TeamTrack" },
-      { property: "og:description", content: "View and edit your TeamTrack profile, upload avatar, and track workflow analytics." },
+      {
+        property: "og:description",
+        content:
+          "View and edit your TeamTrack profile, upload avatar, and track workflow analytics.",
+      },
     ],
   }),
   component: ProfilePage,
@@ -45,14 +54,14 @@ const WORKFLOW_PIE_DATA = [
 ];
 
 const CAPABILITY_QUOTES = [
-  "\"Small daily improvements over time lead to stunning long-term capability.\" — Robin Sharma",
-  "\"Continuous effort – not strength or intelligence – is the key to unlocking your true potential.\" — Winston Churchill",
-  "\"We are what we repeatedly do. Excellence, then, is not an act, but a habit.\" — Aristotle",
-  "\"The secret of getting ahead is getting started. Every task solved expands your domain mastery.\"",
+  '"Small daily improvements over time lead to stunning long-term capability." — Robin Sharma',
+  '"Continuous effort – not strength or intelligence – is the key to unlocking your true potential." — Winston Churchill',
+  '"We are what we repeatedly do. Excellence, then, is not an act, but a habit." — Aristotle',
+  '"The secret of getting ahead is getting started. Every task solved expands your domain mastery."',
 ];
 
 function ProfilePage() {
-  const { profile, isAdmin, refreshProfile, updateProfile, signOut } = useAuth();
+  const { profile, isAdmin, refreshProfile, updateProfile, signOut, deleteAccount } = useAuth();
   const navigate = useNavigate();
   const { data: depts = [] } = useDepartments();
   const [name, setName] = useState("");
@@ -64,6 +73,7 @@ function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [quoteIndex] = useState(() => Math.floor(Math.random() * CAPABILITY_QUOTES.length));
@@ -134,37 +144,22 @@ function ProfilePage() {
 
   async function handleDeleteProfile() {
     if (!profile) return;
+    if (deleteConfirmText.trim().toUpperCase() !== "DELETE") {
+      toast.error('Please type "DELETE" to confirm permanent account removal.');
+      return;
+    }
+
     setDeleting(true);
     try {
-      // Delete attendance records
-      await supabase.from("attendance").delete().eq("user_id", profile.user_id);
-      // Delete profile record
-      const { error: profileError } = await supabase.from("profiles").delete().eq("user_id", profile.user_id);
-      if (profileError) throw profileError;
-
-      // Attempt to delete auth user via RPC (requires a DB function)
-      // If the function doesn't exist, this will silently fail and we proceed with signOut
-      await (supabase.rpc as (fn: string, params: Record<string, string>) => Promise<unknown>)(
-        "delete_auth_user",
-        { user_id_param: profile.user_id }
-      ).catch(() => null);
-
-      // Clear all localStorage
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith("teamtrack_")) keysToRemove.push(key);
-      }
-      keysToRemove.forEach((k) => localStorage.removeItem(k));
-
-      toast.success("Your account has been deleted successfully.");
-      await signOut();
+      await deleteAccount();
+      toast.success("Your account has been deleted permanently.");
       void navigate({ to: "/", replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to delete account");
     } finally {
       setDeleting(false);
       setShowDeleteModal(false);
+      setDeleteConfirmText("");
     }
   }
 
@@ -179,13 +174,19 @@ function ProfilePage() {
     : "U";
 
   return (
-    <AppShell title="Profile & Analytics" description="Manage personal details, avatar, and workflow capability analytics">
+    <AppShell
+      title="Profile & Analytics"
+      description="Manage personal details, avatar, and workflow capability analytics"
+    >
       <div className="space-y-6">
         {/* Top Grid: Profile Card & Edit Form */}
         <div className="grid gap-6 md:grid-cols-3">
           {/* Left Card: Summary & Avatar Preview */}
           <div className="surface-card flex flex-col items-center p-6 text-center space-y-4 md:col-span-1">
-            <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
+            <div
+              className="relative group cursor-pointer"
+              onClick={() => fileInputRef.current?.click()}
+            >
               {avatarUrl ? (
                 <img
                   src={avatarUrl}
@@ -210,7 +211,11 @@ function ProfilePage() {
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
               >
-                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                {uploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
                 Upload Picture
               </Button>
               {avatarUrl ? (
@@ -245,8 +250,13 @@ function ProfilePage() {
                 <StatusBadge status={profile?.status} />
               </div>
               <div className="pt-3 space-y-1 text-xs text-muted-foreground">
-                <p>Department: <span className="font-semibold text-foreground">{dept}</span></p>
-                <p>Joined: <span className="font-semibold text-foreground">{profile?.joining_date}</span></p>
+                <p>
+                  Department: <span className="font-semibold text-foreground">{dept}</span>
+                </p>
+                <p>
+                  Joined:{" "}
+                  <span className="font-semibold text-foreground">{profile?.joining_date}</span>
+                </p>
               </div>
             </div>
           </div>
@@ -286,7 +296,10 @@ function ProfilePage() {
             {isAdmin && (
               <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-border">
                 <div className="space-y-2">
-                  <Label htmlFor="adminRoleSelect" className="text-primary font-bold flex items-center gap-1.5 text-xs">
+                  <Label
+                    htmlFor="adminRoleSelect"
+                    className="text-primary font-bold flex items-center gap-1.5 text-xs"
+                  >
                     Admin: Edit Member Role
                   </Label>
                   <select
@@ -304,7 +317,10 @@ function ProfilePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="adminDeptSelect" className="text-primary font-bold flex items-center gap-1.5 text-xs">
+                  <Label
+                    htmlFor="adminDeptSelect"
+                    className="text-primary font-bold flex items-center gap-1.5 text-xs"
+                  >
                     Admin: Edit Department
                   </Label>
                   <select
@@ -381,7 +397,11 @@ function ProfilePage() {
                   </Pie>
                   <Tooltip
                     formatter={(value) => [`${value}%`, "Allocation"]}
-                    contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", borderRadius: "8px" }}
+                    contentStyle={{
+                      backgroundColor: "var(--card)",
+                      borderColor: "var(--border)",
+                      borderRadius: "8px",
+                    }}
                   />
                   <Legend verticalAlign="bottom" height={36} iconType="circle" />
                 </PieChart>
@@ -419,7 +439,8 @@ function ProfilePage() {
                   <div className="h-full bg-gradient-to-r from-primary to-purple-500 w-[88%] rounded-full" />
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Your work output across completed domain tasks and attendance is currently in the top tier. Keep building momentum!
+                  Your work output across completed domain tasks and attendance is currently in the
+                  top tier. Keep building momentum!
                 </p>
               </div>
             </div>
@@ -457,26 +478,55 @@ function ProfilePage() {
           <div className="surface-card w-full max-w-md p-6 space-y-4 shadow-2xl border-destructive/40">
             <div className="flex items-center gap-3 text-destructive border-b border-border pb-3">
               <AlertTriangle className="h-6 w-6" />
-              <h3 className="text-lg font-bold">Delete Profile Account?</h3>
+              <h3 className="text-lg font-bold">Permanently Delete Account?</h3>
             </div>
 
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Are you sure you want to permanently delete your profile? This action will erase your user profile records and sign you out of Cherry Bloom TeamTrack.
-            </p>
+            <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
+              <p>
+                This action is <strong className="text-destructive">permanent and irreversible</strong>.
+                All your profile details, active work sessions, and personal attendance history will be
+                permanently purged from Cherry Bloom TeamTrack.
+              </p>
+              <div className="space-y-1.5 pt-1">
+                <Label htmlFor="confirmDeleteInput" className="text-xs font-semibold text-foreground">
+                  To confirm, type <span className="font-mono font-bold text-destructive">DELETE</span> below:
+                </Label>
+                <Input
+                  id="confirmDeleteInput"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="Type DELETE"
+                  className="font-mono text-sm"
+                  autoFocus
+                />
+              </div>
+            </div>
 
-            <div className="flex justify-end gap-3 pt-2 border-t border-border">
-              <Button type="button" variant="outline" onClick={() => setShowDeleteModal(false)}>
+            <div className="flex justify-end gap-3 pt-3 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowDeleteModal(false);
+                  setDeleteConfirmText("");
+                }}
+                disabled={deleting}
+              >
                 Cancel
               </Button>
               <Button
                 type="button"
                 variant="destructive"
-                disabled={deleting}
+                disabled={deleting || deleteConfirmText.trim().toUpperCase() !== "DELETE"}
                 onClick={handleDeleteProfile}
                 className="gap-2"
               >
-                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                {deleting ? "Deleting…" : "Yes, Delete Profile"}
+                {deleting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                {deleting ? "Deleting Account…" : "Permanently Delete Account"}
               </Button>
             </div>
           </div>

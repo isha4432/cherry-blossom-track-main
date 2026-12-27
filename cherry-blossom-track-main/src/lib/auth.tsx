@@ -15,6 +15,7 @@ type AuthContextValue = {
   refreshProfile: () => Promise<void>;
   updateProfile: (updates: Partial<Profile>) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue>({
@@ -26,113 +27,146 @@ const AuthContext = createContext<AuthContextValue>({
   refreshProfile: async () => {},
   updateProfile: async () => {},
   signOut: async () => {},
+  deleteAccount: async () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(() => {
-    try {
-      const saved = localStorage.getItem("teamtrack_user_profile");
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const getSavedProfileByEmailOrId = (identifier: string | undefined): Profile | null => {
-    if (!identifier) return null;
-    try {
-      const mapStr = localStorage.getItem("teamtrack_saved_profiles_map");
-      if (mapStr) {
-        const map = JSON.parse(mapStr);
-        if (map[identifier]) return map[identifier];
-      }
-      const direct = localStorage.getItem(`teamtrack_profile_${identifier}`);
-      if (direct) return JSON.parse(direct);
-    } catch {}
-    return null;
-  };
-
-  const saveProfilePermanently = (prof: Profile) => {
-    try {
-      localStorage.setItem("teamtrack_user_profile", JSON.stringify(prof));
-      if (prof.email) localStorage.setItem(`teamtrack_profile_${prof.email}`, JSON.stringify(prof));
-      if (prof.user_id) localStorage.setItem(`teamtrack_profile_${prof.user_id}`, JSON.stringify(prof));
-
-      const mapStr = localStorage.getItem("teamtrack_saved_profiles_map");
-      const map = mapStr ? JSON.parse(mapStr) : {};
-      if (prof.email) map[prof.email] = prof;
-      if (prof.user_id) map[prof.user_id] = prof;
-      localStorage.setItem("teamtrack_saved_profiles_map", JSON.stringify(map));
-    } catch {}
-  };
-
-  const loadProfile = useCallback(async (userId: string | undefined) => {
-    if (!userId) {
-      try {
-        const saved = localStorage.getItem("teamtrack_user_profile");
-        if (saved) setProfile(JSON.parse(saved));
-      } catch {
-        setProfile(null);
-      }
+  const loadProfile = useCallback(async (currUser: User | null | undefined) => {
+    if (!currUser?.id) {
+      setProfile(null);
       return;
     }
+
     try {
-      const { data } = await supabase.from("profiles").select("*").eq("user_id", userId).maybeSingle();
-      if (data) {
-        const savedLocal = getSavedProfileByEmailOrId(userId) || getSavedProfileByEmailOrId(data.email);
-        const merged = savedLocal ? { ...data, ...savedLocal } : data;
-        setProfile(merged);
-        saveProfilePermanently(merged);
-      } else {
-        const savedLocal = getSavedProfileByEmailOrId(userId);
-        if (savedLocal) setProfile(savedLocal);
+      // 1. Attempt to fetch profile from Supabase
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("user_id", currUser.id)
+        .maybeSingle();
+
+      if (data && !error) {
+        setProfile(data);
+        return;
       }
-    } catch {
-      const savedLocal = getSavedProfileByEmailOrId(userId);
-      if (savedLocal) setProfile(savedLocal);
+
+      // 2. If profile does not exist in DB yet, create it from auth metadata
+      const rawMeta = currUser.user_metadata || {};
+      const fallbackName =
+        (rawMeta["full_name"] as string) ||
+        (rawMeta["name"] as string) ||
+        currUser.email?.split("@")[0] ||
+        "Team Member";
+      const fallbackRole = (rawMeta["role"] as any) || "FRONTEND";
+      const fallbackType = (rawMeta["working_type"] as any) || "Office";
+
+      const newProfilePayload = {
+        user_id: currUser.id,
+        email: currUser.email || "",
+        full_name: fallbackName,
+        role: fallbackRole,
+        working_type: fallbackType,
+        status: "Offline",
+      };
+
+      const { data: createdProfile, error: insertError } = await supabase
+        .from("profiles")
+        .upsert(newProfilePayload, { onConflict: "user_id" })
+        .select()
+        .maybeSingle();
+
+      if (createdProfile && !insertError) {
+        setProfile(createdProfile);
+      } else {
+        // Safe local fallback object if network or DB table is initializing
+        setProfile({
+          id: `profile-${currUser.id}`,
+          user_id: currUser.id,
+          email: currUser.email || "",
+          full_name: fallbackName,
+          role: fallbackRole,
+          working_type: fallbackType,
+          status: "Offline",
+          avatar_url: null,
+          department_id: null,
+          joining_date: new Date().toISOString().split("T")[0] || "",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as Profile);
+      }
+    } catch (err) {
+      console.warn("[Auth] Profile fetch exception:", err);
     }
   }, []);
 
   const updateProfile = useCallback(
     async (updates: Partial<Profile>) => {
-      let updated: Profile | null = null;
-      setProfile((prev) => {
-        updated = {
-          ...(prev || {
-            id: "profile-local",
-            user_id: session?.user?.id || "demo-user",
-            email: session?.user?.email || "user@teamtrack.app",
-            role: "FRONTEND" as const,
-            status: "Online" as const,
-            working_type: "Office" as const,
-            full_name: "Team Member",
-            avatar_url: null,
-            created_at: new Date().toISOString(),
-            department_id: null,
-            joining_date: new Date().toISOString().split("T")[0],
-            updated_at: new Date().toISOString(),
-          }),
+      const uid = session?.user?.id || profile?.user_id;
+      if (!uid) return;
+
+      const { error } = await supabase
+        .from("profiles")
+        .update({
           ...updates,
           updated_at: new Date().toISOString(),
-        } as Profile;
+        })
+        .eq("user_id", uid);
 
-        saveProfilePermanently(updated);
-        return updated;
-      });
+      if (error) throw error;
 
-      const uid = session?.user?.id || profile?.user_id;
-      if (uid) {
-        try {
-          await supabase.from("profiles").update(updates).eq("user_id", uid);
-        } catch (err) {
-          console.warn("Supabase update error:", err);
-        }
-      }
+      setProfile((prev) => (prev ? { ...prev, ...updates } : null));
     },
     [session, profile],
   );
+
+  const signOut = useCallback(async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.warn("SignOut notice:", err);
+    }
+    setSession(null);
+    setProfile(null);
+    // Clear storage
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith("teamtrack_") || key.startsWith("sb-"))) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }, []);
+
+  const deleteAccount = useCallback(async () => {
+    const currUser = session?.user;
+    if (!currUser?.id) throw new Error("No active session to delete.");
+
+    const token = session?.access_token || "";
+
+    // Call server deletion endpoint
+    const response = await fetch("/api/delete-account", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ userId: currUser.id }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || "Failed to delete account from server.");
+    }
+
+    await signOut();
+  }, [session, signOut]);
 
   useEffect(() => {
     let active = true;
@@ -140,13 +174,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!active) return;
       setSession(nextSession);
-      void loadProfile(nextSession?.user?.id);
+      void loadProfile(nextSession?.user);
     });
 
     void supabase.auth.getSession().then(async ({ data }) => {
       if (!active) return;
       setSession(data.session);
-      await loadProfile(data.session?.user?.id);
+      await loadProfile(data.session?.user);
       setLoading(false);
     });
 
@@ -156,31 +190,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [loadProfile]);
 
+  const isAdmin = useMemo(() => {
+    return profile?.role === "ADMIN";
+  }, [profile?.role]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
       user: session?.user ?? null,
       profile,
-      isAdmin: profile?.role === "ADMIN",
+      isAdmin,
       loading,
-      refreshProfile: () => loadProfile(session?.user?.id),
+      refreshProfile: () => loadProfile(session?.user),
       updateProfile,
-      signOut: async () => {
-        await supabase.auth.signOut();
-        setSession(null);
-        setProfile(null);
-        // Clear all app-related localStorage keys so data doesn't bleed between users
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && (key.startsWith("teamtrack_") || key.startsWith("sb-"))) {
-            keysToRemove.push(key);
-          }
-        }
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-      },
+      signOut,
+      deleteAccount,
     }),
-    [session, profile, loading, loadProfile, updateProfile],
+    [session, profile, isAdmin, loading, loadProfile, updateProfile, signOut, deleteAccount],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

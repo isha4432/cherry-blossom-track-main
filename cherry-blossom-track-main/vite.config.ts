@@ -5,6 +5,11 @@ import tsConfigPaths from "vite-tsconfig-paths";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 
 export default defineConfig({
+  server: {
+    watch: {
+      ignored: ["**/dist/**", "**/.data/**", "**/.output/**", "**/.tanstack/**"],
+    },
+  },
   plugins: [
     tsConfigPaths({ projects: ["./tsconfig.json"] }),
     tailwindcss(),

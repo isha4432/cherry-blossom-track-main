@@ -22,15 +22,23 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { supabase } from "@/integrations/supabase/client";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
     meta: [
       { title: "Domain Task Reports — Cherry Bloom TeamTrack" },
-      { name: "description", content: "Track completed tasks by domain and submit progress reports." },
+      {
+        name: "description",
+        content: "Track completed tasks by domain and submit progress reports.",
+      },
       { property: "og:title", content: "Domain Task Reports — Cherry Bloom TeamTrack" },
-      { property: "og:description", content: "Track completed tasks by domain and submit progress reports." },
+      {
+        property: "og:description",
+        content: "Track completed tasks by domain and submit progress reports.",
+      },
     ],
   }),
   component: ReportsPage,
@@ -44,24 +52,49 @@ export interface TaskReport {
   domain: DomainType;
   submittedBy: string;
   userRole: string;
+  userId?: string | undefined;
   dateSubmitted: string;
   completedTasks: string[];
   summary: string;
   status: "Completed" | "In Progress" | "Under Review";
-  attachmentName?: string;
-  attachmentData?: string;
-  causeForNoProgress?: string;
+  attachmentName?: string | undefined;
+  attachmentData?: string | undefined;
+  causeForNoProgress?: string | undefined;
 }
 
 const INITIAL_REPORTS: TaskReport[] = [];
 
 const DOMAINS: { key: DomainType; label: string; color: string }[] = [
-  { key: "FRONTEND", label: "Frontend Engineering", color: "bg-blue-500/10 text-blue-600 border-blue-500/30" },
-  { key: "BACKEND", label: "Backend & Supabase", color: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30" },
-  { key: "AIML", label: "AI & Machine Learning", color: "bg-purple-500/10 text-purple-600 border-purple-500/30" },
-  { key: "DEVOPS", label: "DevOps & Infrastructure", color: "bg-cyan-500/10 text-cyan-600 border-cyan-500/30" },
-  { key: "UIUX", label: "UI / UX Design", color: "bg-amber-500/10 text-amber-600 border-amber-500/30" },
-  { key: "GENERAL", label: "General & Operations", color: "bg-slate-500/10 text-slate-600 border-slate-500/30" },
+  {
+    key: "FRONTEND",
+    label: "Frontend Engineering",
+    color: "bg-blue-500/10 text-blue-600 border-blue-500/30",
+  },
+  {
+    key: "BACKEND",
+    label: "Backend & Supabase",
+    color: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30",
+  },
+  {
+    key: "AIML",
+    label: "AI & Machine Learning",
+    color: "bg-purple-500/10 text-purple-600 border-purple-500/30",
+  },
+  {
+    key: "DEVOPS",
+    label: "DevOps & Infrastructure",
+    color: "bg-cyan-500/10 text-cyan-600 border-cyan-500/30",
+  },
+  {
+    key: "UIUX",
+    label: "UI / UX Design",
+    color: "bg-amber-500/10 text-amber-600 border-amber-500/30",
+  },
+  {
+    key: "GENERAL",
+    label: "General & Operations",
+    color: "bg-slate-500/10 text-slate-600 border-slate-500/30",
+  },
 ];
 
 function ReportsPage() {
@@ -90,23 +123,60 @@ function ReportsPage() {
   const [tasksInput, setTasksInput] = useState("");
   const [reportSummary, setReportSummary] = useState("");
   const [causeInput, setCauseInput] = useState("");
-  const [reportStatus, setReportStatus] = useState<"Completed" | "In Progress" | "Under Review">("Completed");
+  const [reportStatus, setReportStatus] = useState<"Completed" | "In Progress" | "Under Review">(
+    "Completed",
+  );
   const [fileName, setFileName] = useState("");
   const [fileData, setFileData] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
 
-  // Load from backend API on mount
+  // Load from Supabase on mount (Netlify production compatible)
   useEffect(() => {
     let mounted = true;
     async function fetchReports() {
       try {
-        const res = await fetch("/api/reports");
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && Array.isArray(data.reports) && mounted) {
-            setReports(data.reports);
-            localStorage.setItem("teamtrack_reports", JSON.stringify(data.reports));
+        let loaded = false;
+        try {
+          const { data: dbData, error: dbErr } = await supabase
+            .from("task_reports")
+            .select("*")
+            .order("created_at", { ascending: false });
+
+          if (!dbErr && dbData && Array.isArray(dbData) && mounted) {
+            const mapped: TaskReport[] = dbData.map((r: any) => ({
+              id: r.id,
+              title: r.title,
+              domain: (r.domain as any) || "FRONTEND",
+              submittedBy: r.submitted_by,
+              userRole: r.user_role,
+              userId: r.user_id || undefined,
+              userEmail: r.user_email || undefined,
+              dateSubmitted: r.date_submitted || (r.created_at ? r.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
+              completedTasks: Array.isArray(r.completed_tasks) ? (r.completed_tasks as string[]) : [r.title],
+              summary: r.summary || "",
+              status: (r.status as any) || "Completed",
+              causeForNoProgress: r.cause_for_no_progress || undefined,
+              attachmentName: r.attachment_name || undefined,
+              attachmentData: r.attachment_data || undefined,
+            }));
+            setReports(mapped);
+            localStorage.setItem("teamtrack_reports", JSON.stringify(mapped));
+            loaded = true;
+          }
+        } catch (sbErr) {
+          console.warn("[Reports Supabase Direct Note]:", sbErr);
+        }
+
+        // Fallback to /api endpoint if Supabase call didn't succeed
+        if (!loaded) {
+          const res = await fetch("/api/reports").catch(() => null);
+          if (res && res.ok) {
+            const data = await res.json();
+            if (data.success && Array.isArray(data.reports) && mounted) {
+              setReports(data.reports);
+              localStorage.setItem("teamtrack_reports", JSON.stringify(data.reports));
+            }
           }
         }
       } catch (err) {
@@ -118,6 +188,12 @@ function ReportsPage() {
       mounted = false;
     };
   }, []);
+
+  useRealtimeRefresh(
+    "reports-live",
+    ["task_reports"],
+    [],
+  );
 
   const saveReportsToStorage = (updated: TaskReport[]) => {
     setReports(updated);
@@ -167,23 +243,67 @@ function ReportsPage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/reports", {
+      let savedReport = newReport;
+
+      // 1. Direct Supabase insert (Netlify production compatible)
+      try {
+        const { data: inserted, error: insertError } = await supabase
+          .from("task_reports")
+          .insert({
+            title: newReport.title,
+            domain: newReport.domain,
+            submitted_by: newReport.submittedBy,
+            user_role: newReport.userRole,
+            user_id: newReport.userId || null,
+            user_email: profile?.email || null,
+            date_submitted: newReport.dateSubmitted,
+            completed_tasks: newReport.completedTasks as any,
+            summary: newReport.summary,
+            cause_for_no_progress: newReport.causeForNoProgress || null,
+            status: newReport.status,
+            attachment_name: newReport.attachmentName || null,
+            attachment_data: newReport.attachmentData || null,
+          })
+          .select()
+          .single();
+
+        if (inserted && !insertError) {
+          savedReport = {
+            id: inserted.id,
+            title: inserted.title,
+            domain: (inserted.domain as any) || "FRONTEND",
+            submittedBy: inserted.submitted_by,
+            userRole: inserted.user_role,
+            userId: inserted.user_id || undefined,
+            userEmail: inserted.user_email || undefined,
+            dateSubmitted: inserted.date_submitted,
+            completedTasks: Array.isArray(inserted.completed_tasks)
+              ? (inserted.completed_tasks as string[])
+              : [inserted.title],
+            summary: inserted.summary || "",
+            status: (inserted.status as any) || "Completed",
+            causeForNoProgress: inserted.cause_for_no_progress || undefined,
+            attachmentName: inserted.attachment_name || undefined,
+            attachmentData: inserted.attachment_data || undefined,
+          };
+        } else if (insertError) {
+          console.warn("[Supabase Insert Warning]:", insertError.message || insertError);
+        }
+      } catch (sbErr) {
+        console.warn("[Supabase Direct Insert Note]:", sbErr);
+      }
+
+      // 2. Background sync to /api/reports if server is reachable
+      fetch("/api/reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ report: newReport }),
-      });
+        body: JSON.stringify({ report: savedReport }),
+      }).catch(() => null);
 
-      if (res.ok) {
-        const resData = await res.json().catch(() => ({}));
-        const savedReport = resData.report || newReport;
-        const updated = [savedReport, ...reports.filter((r) => r.id !== savedReport.id)];
-        saveReportsToStorage(updated);
-        toast.success("Domain task report submitted and saved successfully!");
-      } else {
-        const updated = [newReport, ...reports.filter((r) => r.id !== newReport.id)];
-        saveReportsToStorage(updated);
-        toast.success("Domain task report submitted successfully!");
-      }
+      // 3. Update state & storage
+      const updated = [savedReport, ...reports.filter((r) => r.id !== savedReport.id)];
+      saveReportsToStorage(updated);
+      toast.success("Domain task report submitted and saved successfully!");
 
       // Reset form
       setReportTitle("");
@@ -194,7 +314,7 @@ function ReportsPage() {
       setFileData("");
       setShowSubmitModal(false);
     } catch (err: any) {
-      console.warn("[Domain Report API Fallback]", err);
+      console.warn("[Domain Report Fallback]", err);
       const updated = [newReport, ...reports.filter((r) => r.id !== newReport.id)];
       saveReportsToStorage(updated);
       toast.success("Domain task report submitted successfully!");
@@ -248,7 +368,10 @@ function ReportsPage() {
   }, [reports]);
 
   return (
-    <AppShell title="Domain Task Reports" description="Overview of completed tasks across domains & submit new reports">
+    <AppShell
+      title="Domain Task Reports"
+      description="Overview of completed tasks across domains & submit new reports"
+    >
       <div className="space-y-8">
         {/* Top Header Controls */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -270,7 +393,9 @@ function ReportsPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase text-muted-foreground">Total Tasks Done</span>
+              <span className="text-xs font-semibold uppercase text-muted-foreground">
+                Total Tasks Done
+              </span>
               <CheckCircle2 className="h-5 w-5 text-emerald-500" />
             </div>
             <p className="mt-2 text-3xl font-extrabold">{stats.grandTotalCompletedTasks}</p>
@@ -279,7 +404,9 @@ function ReportsPage() {
 
           <div className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase text-muted-foreground">Reports Uploaded</span>
+              <span className="text-xs font-semibold uppercase text-muted-foreground">
+                Reports Uploaded
+              </span>
               <FileCheck className="h-5 w-5 text-primary" />
             </div>
             <p className="mt-2 text-3xl font-extrabold">{stats.totalReports}</p>
@@ -288,16 +415,22 @@ function ReportsPage() {
 
           <div className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase text-muted-foreground">Active Domains</span>
+              <span className="text-xs font-semibold uppercase text-muted-foreground">
+                Active Domains
+              </span>
               <Layers className="h-5 w-5 text-purple-500" />
             </div>
             <p className="mt-2 text-3xl font-extrabold">5 Domains</p>
-            <p className="mt-1 text-xs text-muted-foreground">Frontend, Backend, AI/ML, DevOps, UI/UX</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Frontend, Backend, AI/ML, DevOps, UI/UX
+            </p>
           </div>
 
           <div className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase text-muted-foreground">Avg Tasks / Report</span>
+              <span className="text-xs font-semibold uppercase text-muted-foreground">
+                Avg Tasks / Report
+              </span>
               <Sparkles className="h-5 w-5 text-amber-500" />
             </div>
             <p className="mt-2 text-3xl font-extrabold">
@@ -305,7 +438,9 @@ function ReportsPage() {
                 ? (stats.grandTotalCompletedTasks / stats.totalReports).toFixed(1)
                 : 0}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">Task items completed per submission</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Task items completed per submission
+            </p>
           </div>
         </div>
 
@@ -315,12 +450,19 @@ function ReportsPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {DOMAINS.filter((d) => d.key !== "GENERAL").map((dom) => {
               const countInfo = stats.domainCounts[dom.key] ?? { total: 0, completedTasksCount: 0 };
-              const percent = Math.min(100, Math.round((countInfo.completedTasksCount / (stats.grandTotalCompletedTasks || 1)) * 100));
+              const percent = Math.min(
+                100,
+                Math.round(
+                  (countInfo.completedTasksCount / (stats.grandTotalCompletedTasks || 1)) * 100,
+                ),
+              );
 
               return (
                 <div key={dom.key} className="surface-card p-5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className={`px-2.5 py-1 text-xs font-bold rounded-full border ${dom.color}`}>
+                    <span
+                      className={`px-2.5 py-1 text-xs font-bold rounded-full border ${dom.color}`}
+                    >
                       {dom.key}
                     </span>
                     <span className="text-xs text-muted-foreground">{countInfo.total} Reports</span>
@@ -388,13 +530,17 @@ function ReportsPage() {
 
         {/* Reports Feed */}
         <div className="space-y-4">
-          <h3 className="text-lg font-semibold tracking-tight">Submitted Reports & Completed Task Logs</h3>
+          <h3 className="text-lg font-semibold tracking-tight">
+            Submitted Reports & Completed Task Logs
+          </h3>
 
           {filteredReports.length === 0 ? (
             <div className="surface-card p-8 text-center text-muted-foreground">
               <FileSpreadsheet className="mx-auto h-10 w-10 text-muted-foreground/60 mb-2" />
               <p className="text-sm font-medium">No reports found</p>
-              <p className="text-xs">Try changing your search or domain filter, or submit a new report.</p>
+              <p className="text-xs">
+                Try changing your search or domain filter, or submit a new report.
+              </p>
             </div>
           ) : (
             <div className="grid gap-4">
@@ -405,10 +551,14 @@ function ReportsPage() {
                     <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full border ${domMeta.color}`}>
+                          <span
+                            className={`px-2.5 py-0.5 text-xs font-bold rounded-full border ${domMeta.color}`}
+                          >
                             {report.domain}
                           </span>
-                          <span className="text-xs text-muted-foreground">• Submitted on {report.dateSubmitted}</span>
+                          <span className="text-xs text-muted-foreground">
+                            • Submitted on {report.dateSubmitted}
+                          </span>
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded">
                             <Check className="h-3 w-3" /> {report.status}
                           </span>
@@ -418,11 +568,16 @@ function ReportsPage() {
 
                       <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/60 px-3 py-1.5 rounded-lg">
                         <User className="h-3.5 w-3.5" />
-                        <span className="font-semibold text-foreground">{report.submittedBy}</span> ({report.userRole})
+                        <span className="font-semibold text-foreground">
+                          {report.submittedBy}
+                        </span>{" "}
+                        ({report.userRole})
                       </div>
                     </div>
 
-                    <p className="text-sm text-muted-foreground leading-relaxed">{report.summary}</p>
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      {report.summary}
+                    </p>
 
                     {/* Cause for No Progress / Delay if specified */}
                     {report.causeForNoProgress ? (
@@ -430,13 +585,17 @@ function ReportsPage() {
                         <span className="font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
                           ⚠️ Cause / Explanation for Delay or Block:
                         </span>
-                        <p className="text-amber-900 dark:text-amber-200">{report.causeForNoProgress}</p>
+                        <p className="text-amber-900 dark:text-amber-200">
+                          {report.causeForNoProgress}
+                        </p>
                       </div>
                     ) : null}
 
                     {/* Completed Tasks Bullet List */}
                     <div className="bg-muted/40 rounded-lg p-3 space-y-2">
-                      <span className="text-xs font-bold uppercase text-muted-foreground">Completed Tasks:</span>
+                      <span className="text-xs font-bold uppercase text-muted-foreground">
+                        Completed Tasks:
+                      </span>
                       <ul className="space-y-1.5 text-xs">
                         {report.completedTasks.map((t, idx) => (
                           <li key={idx} className="flex items-start gap-2 text-foreground">
@@ -452,7 +611,9 @@ function ReportsPage() {
                       <div className="flex items-center justify-between text-xs bg-card border border-border p-2.5 rounded-lg">
                         <div className="flex items-center gap-2">
                           <Paperclip className="h-4 w-4 text-primary" />
-                          <span className="font-medium text-foreground">{report.attachmentName}</span>
+                          <span className="font-medium text-foreground">
+                            {report.attachmentName}
+                          </span>
                         </div>
                         {report.attachmentData ? (
                           <a
@@ -537,14 +698,17 @@ function ReportsPage() {
 
               <div className="space-y-2">
                 <Label htmlFor="tasksInput">
-                  Completed Tasks <span className="text-xs text-muted-foreground">(One per line)</span>
+                  Completed Tasks{" "}
+                  <span className="text-xs text-muted-foreground">(One per line)</span>
                 </Label>
                 <textarea
                   id="tasksInput"
                   rows={3}
                   value={tasksInput}
                   onChange={(e) => setTasksInput(e.target.value)}
-                  placeholder={"• Added password reset modal to login page\n• Implemented profile photo upload\n• Resolved UI styling bugs"}
+                  placeholder={
+                    "• Added password reset modal to login page\n• Implemented profile photo upload\n• Resolved UI styling bugs"
+                  }
                   className="w-full rounded-lg border border-border bg-card p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   required
                 />
@@ -563,7 +727,10 @@ function ReportsPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="causeInput" className="text-amber-600 flex items-center gap-1.5 font-semibold">
+                <Label
+                  htmlFor="causeInput"
+                  className="text-amber-600 flex items-center gap-1.5 font-semibold"
+                >
                   ⚠️ Reason / Cause for Delayed Progress or Zero Tasks (Optional)
                 </Label>
                 <textarea
@@ -582,18 +749,16 @@ function ReportsPage() {
                   <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-border bg-muted px-4 py-2 text-xs font-semibold hover:bg-accent">
                     <Upload className="h-4 w-4" />
                     <span>{fileName ? "Change File" : "Upload File"}</span>
-                    <input
-                      type="file"
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
+                    <input type="file" onChange={handleFileUpload} className="hidden" />
                   </label>
                   {fileName ? (
                     <span className="text-xs text-foreground font-medium truncate max-w-[200px]">
                       {fileName}
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground">Supports PDF, DOCX, CSV, images</span>
+                    <span className="text-xs text-muted-foreground">
+                      Supports PDF, DOCX, CSV, images
+                    </span>
                   )}
                 </div>
               </div>

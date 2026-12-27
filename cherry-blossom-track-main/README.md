@@ -262,7 +262,7 @@ Do not hardcode dashboard numbers in React.
 
 Make every button functional.
 
-First complete this foundation and verify that authentication, database, attendance, RLS and realtime functionality work correctly before adding additional modules. project  name as : cherry Bloom , and use logo as cherry Symbol build real time project
+First complete this foundation and verify that authentication, database, attendance, RLS and realtime functionality work correctly before adding additional modules. project name as : cherry Bloom , and use logo as cherry Symbol build real time project
 
 ## Development
 

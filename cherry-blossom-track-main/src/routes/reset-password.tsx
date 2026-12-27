@@ -13,9 +13,15 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       { title: "Reset password — Cherry Bloom TeamTrack" },
-      { name: "description", content: "Choose a new password for your Cherry Bloom TeamTrack account." },
+      {
+        name: "description",
+        content: "Choose a new password for your Cherry Bloom TeamTrack account.",
+      },
       { property: "og:title", content: "Reset password — Cherry Bloom TeamTrack" },
-      { property: "og:description", content: "Choose a new password for your Cherry Bloom TeamTrack account." },
+      {
+        property: "og:description",
+        content: "Choose a new password for your Cherry Bloom TeamTrack account.",
+      },
     ],
   }),
   component: ResetPasswordPage,
@@ -95,7 +101,11 @@ function ResetPasswordPage() {
               />
             </div>
             <Button type="submit" className="w-full" disabled={busy}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <KeyRound className="h-4 w-4" />
+              )}
               Update password
             </Button>
           </form>

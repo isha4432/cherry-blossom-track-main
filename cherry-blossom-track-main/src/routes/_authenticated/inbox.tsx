@@ -8,15 +8,27 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/_authenticated/inbox")({
   head: () => ({
     meta: [
       { title: "Task Inbox & Incomplete Task Sharing — Cherry Bloom TeamTrack" },
-      { name: "description", content: "Share incomplete tasks with admin and view submitted tasks and performance reports." },
-      { property: "og:title", content: "Task Inbox & Incomplete Task Sharing — Cherry Bloom TeamTrack" },
-      { property: "og:description", content: "Share incomplete tasks with admin and view submitted tasks and performance reports." },
+      {
+        name: "description",
+        content:
+          "Share incomplete tasks with admin and view submitted tasks and performance reports.",
+      },
+      {
+        property: "og:title",
+        content: "Task Inbox & Incomplete Task Sharing — Cherry Bloom TeamTrack",
+      },
+      {
+        property: "og:description",
+        content:
+          "Share incomplete tasks with admin and view submitted tasks and performance reports.",
+      },
     ],
   }),
   component: InboxPage,
@@ -47,6 +59,9 @@ function InboxPage() {
   const [estimatedCompletion, setEstimatedCompletion] = useState("");
   const [priority, setPriority] = useState<"High" | "Medium" | "Low">("High");
 
+  const normUserEmail = (user?.email || "").trim().toLowerCase();
+  const userId = user?.id;
+
   // Incomplete Task Shares
   const [sharedTasks, setSharedTasks] = useState<IncompleteTaskShare[]>(() => {
     const saved = localStorage.getItem("teamtrack_shared_incomplete_tasks");
@@ -58,7 +73,11 @@ function InboxPage() {
     const saved = localStorage.getItem("teamtrack_individual_reports");
     const all = saved ? JSON.parse(saved) : [];
     if (isAdmin) return all;
-    return all.filter((r: any) => r.recipientEmail === user?.email);
+    return all.filter((r: any) => {
+      const rEmail = (r.recipientEmail || r.recipient_email || "").trim().toLowerCase();
+      const rUid = r.recipientUserId || r.recipient_user_id;
+      return (normUserEmail && rEmail === normUserEmail) || (userId && rUid === userId);
+    });
   });
 
   // Load backend data for inbox on mount & user change
@@ -66,25 +85,98 @@ function InboxPage() {
     let mounted = true;
     async function loadInboxData() {
       try {
-        const queryParams = `?isAdmin=${isAdmin}&email=${encodeURIComponent(user?.email || "")}&userId=${encodeURIComponent(user?.id || "")}`;
-        const [taskRes, repRes] = await Promise.all([
-          fetch(`/api/incomplete-tasks${queryParams}`),
-          fetch(`/api/individual-reports${queryParams}`),
-        ]);
+        let loaded = false;
+        try {
+          const [taskRes, repRes] = await Promise.all([
+            supabase.from("incomplete_tasks").select("*").order("created_at", { ascending: false }),
+            supabase.from("individual_reports").select("*").order("created_at", { ascending: false }),
+          ]);
 
-        if (taskRes.ok) {
-          const taskData = await taskRes.json();
-          if (taskData.success && Array.isArray(taskData.sharedTasks) && mounted) {
-            setSharedTasks(taskData.sharedTasks);
-            localStorage.setItem("teamtrack_shared_incomplete_tasks", JSON.stringify(taskData.sharedTasks));
+          if (!taskRes.error && taskRes.data && Array.isArray(taskRes.data) && mounted) {
+            const mappedTasks: IncompleteTaskShare[] = taskRes.data.map((t: any) => ({
+              id: t.id,
+              senderId: t.sender_id || "",
+              senderName: t.sender_name || "",
+              senderEmail: (t.sender_email || "").trim().toLowerCase(),
+              senderRole: t.sender_role || "MEMBER",
+              taskTitle: t.task_title || "",
+              reasonIncomplete: t.reason_incomplete || "",
+              estimatedCompletion: t.estimated_completion || "Tomorrow",
+              priority: (t.priority as any) || "High",
+              dateSent: t.date_sent || (t.created_at ? t.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
+              status: (t.status as any) || "Pending Admin Review",
+            }));
+            setSharedTasks(mappedTasks);
+            localStorage.setItem("teamtrack_shared_incomplete_tasks", JSON.stringify(mappedTasks));
+            loaded = true;
           }
+
+          if (!repRes.error && repRes.data && Array.isArray(repRes.data) && mounted) {
+            const allReps = repRes.data.map((r: any) => ({
+              id: r.id,
+              recipientEmail: (r.recipient_email || "").trim().toLowerCase(),
+              recipientName: r.recipient_name || "",
+              recipientUserId: r.recipient_user_id || undefined,
+              senderEmail: r.sender_email || undefined,
+              senderName: r.sender_name || undefined,
+              senderUserId: r.sender_user_id || undefined,
+              title: r.title,
+              feedback: r.feedback || "",
+              rating: r.rating || "Meets Expectations",
+              assignedTasks: r.assigned_tasks || "",
+              dateSent: r.date_sent || (r.created_at ? r.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
+            }));
+
+            const list = isAdmin
+              ? allReps
+              : allReps.filter((r: any) => {
+                  const rEmail = (r.recipientEmail || "").trim().toLowerCase();
+                  const rUid = r.recipientUserId;
+                  return (normUserEmail && rEmail === normUserEmail) || (userId && rUid === userId);
+                });
+
+            setIndividualReports(list);
+            localStorage.setItem("teamtrack_individual_reports", JSON.stringify(allReps));
+          }
+        } catch (sbErr) {
+          console.warn("[Inbox Supabase Direct Note]:", sbErr);
         }
 
-        if (repRes.ok) {
-          const repData = await repRes.json();
-          if (repData.success && Array.isArray(repData.individualReports) && mounted) {
-            setIndividualReports(repData.individualReports);
-            localStorage.setItem("teamtrack_individual_reports", JSON.stringify(repData.individualReports));
+        // Fallback to /api endpoints if Supabase call didn't finish
+        if (!loaded) {
+          const queryParams = `?isAdmin=${isAdmin}&email=${encodeURIComponent(normUserEmail)}&userId=${encodeURIComponent(userId || "")}`;
+          const [taskRes, repRes] = await Promise.all([
+            fetch(`/api/incomplete-tasks${queryParams}`).catch(() => null),
+            fetch(`/api/individual-reports${queryParams}`).catch(() => null),
+          ]);
+
+          if (taskRes && taskRes.ok) {
+            const taskData = await taskRes.json();
+            if (taskData.success && Array.isArray(taskData.sharedTasks) && mounted) {
+              setSharedTasks(taskData.sharedTasks);
+              localStorage.setItem(
+                "teamtrack_shared_incomplete_tasks",
+                JSON.stringify(taskData.sharedTasks),
+              );
+            }
+          }
+
+          if (repRes && repRes.ok) {
+            const repData = await repRes.json();
+            if (repData.success && Array.isArray(repData.individualReports) && mounted) {
+              const list = isAdmin
+                ? repData.individualReports
+                : repData.individualReports.filter((r: any) => {
+                    const rEmail = (r.recipientEmail || r.recipient_email || "").trim().toLowerCase();
+                    const rUid = r.recipientUserId || r.recipient_user_id;
+                    return (normUserEmail && rEmail === normUserEmail) || (userId && rUid === userId);
+                  });
+              setIndividualReports(list);
+              localStorage.setItem(
+                "teamtrack_individual_reports",
+                JSON.stringify(repData.individualReports),
+              );
+            }
           }
         }
       } catch (err) {
@@ -95,7 +187,13 @@ function InboxPage() {
     return () => {
       mounted = false;
     };
-  }, [user?.email, user?.id, isAdmin]);
+  }, [normUserEmail, userId, isAdmin]);
+
+  useRealtimeRefresh(
+    "inbox-live",
+    ["incomplete_tasks", "individual_reports"],
+    [],
+  );
 
   const handleShareIncompleteTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,23 +218,59 @@ function InboxPage() {
 
     setSharing(true);
     try {
-      const res = await fetch("/api/incomplete-tasks", {
+      let savedTask = newShare;
+
+      // 1. Direct Supabase insert (Netlify production compatible)
+      try {
+        const { data: inserted, error: insertError } = await supabase
+          .from("incomplete_tasks")
+          .insert({
+            sender_id: newShare.senderId,
+            sender_name: newShare.senderName,
+            sender_email: newShare.senderEmail,
+            sender_role: newShare.senderRole,
+            task_title: newShare.taskTitle,
+            reason_incomplete: newShare.reasonIncomplete,
+            estimated_completion: newShare.estimatedCompletion,
+            priority: newShare.priority,
+            date_sent: newShare.dateSent,
+            status: newShare.status,
+          })
+          .select()
+          .single();
+
+        if (inserted && !insertError) {
+          savedTask = {
+            id: inserted.id,
+            senderId: inserted.sender_id || "",
+            senderName: inserted.sender_name,
+            senderEmail: inserted.sender_email,
+            senderRole: inserted.sender_role,
+            taskTitle: inserted.task_title,
+            reasonIncomplete: inserted.reason_incomplete,
+            estimatedCompletion: inserted.estimated_completion,
+            priority: (inserted.priority as any) || "High",
+            dateSent: inserted.date_sent,
+            status: (inserted.status as any) || "Pending Admin Review",
+          };
+        } else if (insertError) {
+          console.warn("[Supabase Insert Warning]:", insertError.message || insertError);
+        }
+      } catch (sbErr) {
+        console.warn("[Supabase Direct Insert Note]:", sbErr);
+      }
+
+      // 2. Background sync to /api/incomplete-tasks
+      fetch("/api/incomplete-tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task: newShare }),
-      });
+        body: JSON.stringify({ task: savedTask }),
+      }).catch(() => null);
 
-      if (res.ok) {
-        const resData = await res.json().catch(() => ({}));
-        const savedTask = resData.task || newShare;
-        const updated = [savedTask, ...sharedTasks.filter((t) => t.id !== savedTask.id)];
-        setSharedTasks(updated);
-        localStorage.setItem("teamtrack_shared_incomplete_tasks", JSON.stringify(updated));
-      } else {
-        const updated = [newShare, ...sharedTasks.filter((t) => t.id !== newShare.id)];
-        setSharedTasks(updated);
-        localStorage.setItem("teamtrack_shared_incomplete_tasks", JSON.stringify(updated));
-      }
+      // 3. Update state & storage
+      const updated = [savedTask, ...sharedTasks.filter((t) => t.id !== savedTask.id)];
+      setSharedTasks(updated);
+      localStorage.setItem("teamtrack_shared_incomplete_tasks", JSON.stringify(updated));
 
       toast.success("Incomplete task report shared with Admin successfully!");
       setShowShareModal(false);
@@ -157,21 +291,22 @@ function InboxPage() {
 
   const handleUpdateStatus = async (id: string, newStatus: "Reviewed" | "Acknowledged") => {
     try {
-      const res = await fetch("/api/incomplete-tasks", {
+      // 1. Direct Supabase update (Netlify production compatible)
+      try {
+        await supabase
+          .from("incomplete_tasks")
+          .update({ status: newStatus })
+          .eq("id", id);
+      } catch (sbErr) {
+        console.warn("[Supabase Update Status Note]:", sbErr);
+      }
+
+      // 2. Background sync to /api endpoint
+      fetch("/api/incomplete-tasks", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: newStatus }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Server responded with status ${res.status}`);
-      }
-
-      const resData = await res.json();
-      if (!resData.success) {
-        throw new Error(resData.message || "Failed to update task status");
-      }
+      }).catch(() => null);
 
       const updated = sharedTasks.map((t) => (t.id === id ? { ...t, status: newStatus } : t));
       setSharedTasks(updated);
@@ -188,7 +323,7 @@ function InboxPage() {
     : sharedTasks.filter(
         (t) =>
           (user?.id && t.senderId === user.id) ||
-          (user?.email && t.senderEmail?.toLowerCase() === user.email.toLowerCase())
+          (user?.email && t.senderEmail?.toLowerCase() === user.email.toLowerCase()),
       );
 
   return (
@@ -220,10 +355,12 @@ function InboxPage() {
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div>
               <h3 className="text-base font-bold flex items-center gap-2">
-                <AlertCircle className="h-5 w-5 text-amber-500" /> Incomplete Task Alerts Shared with Admin
+                <AlertCircle className="h-5 w-5 text-amber-500" /> Incomplete Task Alerts Shared
+                with Admin
               </h3>
               <p className="text-xs text-muted-foreground">
-                Task blockers, pending items, and delay explanations sent directly to workspace admins
+                Task blockers, pending items, and delay explanations sent directly to workspace
+                admins
               </p>
             </div>
             <span className="text-xs bg-amber-500/10 text-amber-600 font-bold px-2.5 py-1 rounded-full">
@@ -257,19 +394,25 @@ function InboxPage() {
                   </div>
 
                   <div className="bg-amber-500/5 border border-amber-500/20 p-2.5 rounded-lg space-y-1">
-                    <span className="text-[11px] font-bold text-amber-600 uppercase">Reason Incomplete / Blockers:</span>
-                    <p className="text-xs text-foreground/90 leading-relaxed">{task.reasonIncomplete}</p>
+                    <span className="text-[11px] font-bold text-amber-600 uppercase">
+                      Reason Incomplete / Blockers:
+                    </span>
+                    <p className="text-xs text-foreground/90 leading-relaxed">
+                      {task.reasonIncomplete}
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between text-xs pt-1 text-muted-foreground border-t border-border">
-                    <span>Est. Completion: <strong>{task.estimatedCompletion}</strong></span>
+                    <span>
+                      Est. Completion: <strong>{task.estimatedCompletion}</strong>
+                    </span>
                     <span
                       className={`font-semibold ${
                         task.status === "Pending Admin Review"
                           ? "text-amber-600"
                           : task.status === "Reviewed"
-                          ? "text-blue-600"
-                          : "text-emerald-600"
+                            ? "text-blue-600"
+                            : "text-emerald-600"
                       }`}
                     >
                       {task.status}
@@ -306,10 +449,12 @@ function InboxPage() {
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div>
               <h3 className="text-base font-bold flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-500" /> Admin Individual Reports & Task Directives
+                <CheckCircle2 className="h-5 w-5 text-emerald-500" /> Admin Individual Reports &
+                Task Directives
               </h3>
               <p className="text-xs text-muted-foreground">
-                Performance evaluations, sprint feedback, and assigned next tasks sent by workspace admins
+                Performance evaluations, sprint feedback, and assigned next tasks sent by workspace
+                admins
               </p>
             </div>
             <span className="text-xs bg-emerald-500/10 text-emerald-600 font-bold px-2.5 py-1 rounded-full">
@@ -335,19 +480,25 @@ function InboxPage() {
                   <h4 className="font-bold text-sm text-foreground">{rep.title}</h4>
 
                   <div className="bg-muted/50 p-2.5 rounded-lg space-y-1">
-                    <span className="text-[11px] font-bold uppercase text-muted-foreground">Feedback & Progress Review:</span>
+                    <span className="text-[11px] font-bold uppercase text-muted-foreground">
+                      Feedback & Progress Review:
+                    </span>
                     <p className="text-xs text-foreground/90">{rep.feedback}</p>
                   </div>
 
                   {rep.assignedTasks ? (
                     <div className="bg-primary/5 border border-primary/20 p-2.5 rounded-lg space-y-1">
-                      <span className="text-[11px] font-bold text-primary uppercase">🎯 Assigned Next Deliverables:</span>
+                      <span className="text-[11px] font-bold text-primary uppercase">
+                        🎯 Assigned Next Deliverables:
+                      </span>
                       <p className="text-xs font-medium text-foreground">{rep.assignedTasks}</p>
                     </div>
                   ) : null}
 
                   <div className="flex items-center justify-between text-xs pt-1 border-t border-border">
-                    <span className="text-muted-foreground">Rating: <strong>{rep.rating}</strong></span>
+                    <span className="text-muted-foreground">
+                      Rating: <strong>{rep.rating}</strong>
+                    </span>
                     <span className="text-emerald-600 font-semibold flex items-center gap-1">
                       ✓ Delivered
                     </span>
